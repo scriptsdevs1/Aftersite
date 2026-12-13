@@ -1,0 +1,112 @@
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+
+local STAMINA_AMOUNT = 9999
+local enabled = true
+
+-- 1. Find the actual Value Object (if it exists)
+local staminaValue = nil
+local function FindStamina()
+    staminaValue = nil
+    local function scan(parent)
+        for _, v in ipairs(parent:GetDescendants()) do
+            if (v:IsA("NumberValue") or v:IsA("IntValue")) and string.find(string.lower(v.Name), "stamina") then
+                staminaValue = v
+                break
+            end
+        end
+    end
+    if LP.Character then scan(LP.Character) end
+    if LP:FindFirstChild("PlayerScripts") then scan(LP:FindFirstChild("PlayerScripts")) end
+end
+FindStamina()
+LP.CharacterAdded:Connect(function() task.wait(2) FindStamina() end)
+
+-- 2. Hook the Class Table
+task.spawn(function()
+    local success, StaminaClass = pcall(require, RS.Modules.Core.Nodes.Classes.Stamina)
+    if success and type(StaminaClass) == "table" then
+        local mt = getmetatable(StaminaClass)
+        local indexTable = mt and mt.__index or StaminaClass
+        
+        for k, v in pairs(indexTable) do
+            if type(v) == "function" then
+                local lowerK = string.lower(k)
+                -- Overwrite functions that read or drain stamina
+                if string.find(lowerK, "drain") or string.find(lowerK, "consume") or string.find(lowerK, "update") then
+                    indexTable[k] = function(self, ...)
+                        if enabled and staminaValue then
+                            staminaValue.Value = STAMINA_AMOUNT
+                        end
+                        return -- Skip original drain logic
+                    end
+                end
+                -- Overwrite functions that return the stamina value
+                if string.find(lowerK, "get") or string.find(lowerK, "value") then
+                    indexTable[k] = function(self, ...)
+                        if enabled then return STAMINA_AMOUNT end
+                        return 100 -- fallback
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- 3. GUI
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "XyraStaminaGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = LP:WaitForChild("PlayerGui")
+
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0, 200, 0, 80)
+Frame.Position = UDim2.new(0.5, -100, 0, 20)
+Frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+Frame.BorderSizePixel = 0
+Frame.Active = true
+Frame.Draggable = true
+Frame.Parent = ScreenGui
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 30)
+Title.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+Title.Text = "Infinite Stamina (9999)"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Font = Enum.Font.Code
+Title.TextSize = 16
+Title.Parent = Frame
+
+local Button = Instance.new("TextButton")
+Button.Size = UDim2.new(0, 160, 0, 35)
+Button.Position = UDim2.new(0.5, -80, 0.5, 0)
+Button.BackgroundColor3 = Color3.fromRGB(0, 150, 0)
+Button.Text = "ENABLED"
+Button.TextColor3 = Color3.fromRGB(255, 255, 255)
+Button.Font = Enum.Font.Code
+Button.TextSize = 18
+Button.Parent = Frame
+
+Button.MouseButton1Click:Connect(function()
+    enabled = not enabled
+    if enabled then
+        Button.Text = "ENABLED"
+        Button.BackgroundColor3 = Color3.fromRGB(0, 150, 0)
+    else
+        Button.Text = "DISABLED"
+        Button.BackgroundColor3 = Color3.fromRGB(150, 0, 0)
+    end
+end)
+
+-- 4. Continuous Force
+RunService.Heartbeat:Connect(function()
+    if enabled then
+        if staminaValue and staminaValue.Parent then
+            staminaValue.Value = STAMINA_AMOUNT
+        end
+        if LP:GetAttribute("Stamina") then LP:SetAttribute("Stamina", STAMINA_AMOUNT) end
+        if LP.Character and LP.Character:GetAttribute("Stamina") then LP.Character:SetAttribute("Stamina", STAMINA_AMOUNT) end
+    end
+end)
